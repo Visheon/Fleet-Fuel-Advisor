@@ -68,10 +68,40 @@ There are two models, plus simple baselines that each one has to beat.
 
 - **The task:** given a week's oil and energy headlines, predict whether the UK average pump price will go up, down or stay flat the following week. We'd count a move of less than 0.5p as flat.
 - **Training data:** about 10 years of weekly headlines from GDELT, paired with what prices actually did. That's roughly 500 weeks, which is small, so we'd use LoRA fine-tuning. It only trains a small add-on to the model, so it works with little data.
-- **The model:** a small open-weight model such as Qwen3 (4 to 8 billion parameters), fine-tuned with Unsloth on Kaggle's free GPUs, then run on our laptops with Ollama.
+- **The model:** Qwen3.5-4B, fine-tuned with LoRA in Unsloth on Kaggle's free GPUs, then run each week on a CPU through Ollama. See "Model choice and build steps" below.
 - **Compared against:** always guessing the most common answer, the same model before fine-tuning, and Claude Haiku. We'd report accuracy, cost per prediction and speed for each.
 
 **Error analysis:** after each test run, we read every wrong prediction, sort them into causes (such as a sudden event, a slow-moving trend or a misleading headline), and fix the biggest cause first.
+
+## Model choice and build steps
+
+We'll use **[Qwen3.5-4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF)** for the news model. It's the largest size we can fine-tune properly for free.
+
+- **Licence:** Apache 2.0, so it's fine in a product.
+- **Fits free GPUs:** LoRA training in full 16-bit precision needs about 10 GB, which fits Kaggle's 16 GB P100 or T4 ([Unsloth guide](https://unsloth.ai/docs/models/qwen3.5/fine-tune)).
+- **Why not 9B:** it needs about 22 GB, more than any free GPU. Unsloth advises against the 4-bit shortcut (QLoRA) for Qwen3.5 because it loses too much accuracy.
+- **Runs cheaply:** compressed to 4-bit for running (GGUF Q4\_K\_M, roughly 3 GB, my estimate), it runs on a CPU, on our laptops, or inside the 8 GB of an RTX 2070 Super.
+- **Fallback:** Qwen3.5-2B (about 5 GB to train) if the T4 turns out too slow.
+
+We start from the instruct version, not the Base one, so the "untrained model" baseline can answer the question straight away without any training.
+
+| Step | What happens | Where it runs |
+| --- | --- | --- |
+| 1. Data prep | dbt builds clean tables from the raw ones, then a weekly table: UK average petrol and diesel price, Brent in pounds (Brent ÷ GBP/USD), duty and VAT. Each week gets a label: up, down or flat (a move under 0.5p is flat). Weeks are split by date: training, validation, then the locked test block with a big price swing | BigQuery |
+| 2. Features | For the price forecaster: last 1 to 8 weeks of Brent in pounds and pump prices, with rises and falls kept separate so the model can learn that prices rise faster than they fall. For the news model: each week's oil and energy headlines from our GDELT extract, de-duplicated and capped at about 40 headlines (about 2,000 tokens) | BigQuery |
+| 3. Baselines | "Same as today" and "follow oil with a fixed delay" for prices. Always guessing the most common answer, plus Qwen3.5-4B with no training, for the news model | Laptop or Kaggle CPU |
+| 4. Price forecaster | A gradient-boosted model (LightGBM) on the step 2 features. It trains in seconds, so there's nothing to borrow from a pretrained model here. Station level comes later: national forecast plus each station's usual gap | Laptop or GitHub Actions |
+| 5. Fine-tuning | LoRA on Qwen3.5-4B with Unsloth, 16-bit, on the training weeks. Each example is a week's headlines in, the label plus a one-line reason out. Pick the best run on the validation weeks, then export the LoRA add-on and a GGUF Q4\_K\_M file | Kaggle GPU (about 30 free hours a week) |
+| 6. Evaluation | Run every model on the locked test weeks with the same prompt: most-common answer, untrained Qwen3.5-4B, fine-tuned Qwen3.5-4B and Claude Haiku. Report accuracy, cost per prediction and speed, then do the error analysis | Kaggle or laptop. Haiku through the API |
+| 7. Weekly run | Pull the week's headlines, run the fine-tuned model through Ollama on CPU, run the price forecaster, and write both to BigQuery. The untrained Qwen3.5-4B writes the weekly briefing from those numbers | GitHub Actions on a schedule, so no home PC stays on (to test: a 4B model on its CPU) |
+| 8. Serving | FastAPI reads the forecasts from BigQuery and answers fill-up questions. Next.js shows the map, advice, savings and briefing | Render and Vercel |
+
+How this lines up with the success criteria:
+
+- **News model target** (10 points over the untrained model, within 5 of Claude): step 6 measures exactly that. With 400 to 500 training weeks, a 4B model may fall short. The risk section already says we'd report that honestly.
+- **Claude Haiku comparison:** about 50 test weeks of about 2,000 tokens each is around 100,000 tokens, a few pence. That keeps the spend inside the planned £5 top-up.
+- **Cost per briefing under 1p:** the briefing runs on our own model in GitHub Actions, so it's £0.
+- **Training data size:** if the GDELT backfill starts with 3 to 5 years instead of 10, the training set drops to 150 to 250 weeks. Aim for the full 10 years over a few months of slices before step 5.
 
 ## Stages
 

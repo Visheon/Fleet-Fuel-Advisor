@@ -17,7 +17,7 @@ Built by Brandon and Dom, second-year Computer Science & AI students at Loughbor
 Fuel Finder only publishes today's prices, so we save a full snapshot every day.
 
 - Code: `collector/fuel_finder_snapshot.py` (tests in `tests/`).
-- Schedule: a GitHub Actions workflow in our private `fleet-fuel-data` repository runs it once a day and stores the file there. The raw data stays private because the Fuel Finder API terms say not to redistribute it.
+- Schedule: a Google Cloud Run job in London (europe-west2), started by Cloud Scheduler, will run it and load the data into BigQuery. It can't run on GitHub Actions: Fuel Finder's firewall blocks GitHub's servers (tested 5 Dec 2026), while a London Cloud Run job gets through. The raw data stays private because the Fuel Finder API terms say not to redistribute it.
 - Run it on your own computer: `python collector/fuel_finder_snapshot.py --max-batches 1` (keys come from `.env`).
 
 ## Stack

@@ -32,6 +32,7 @@ import requests
 BASE_URL = "https://www.fuel-finder.service.gov.uk/api/v1"
 TOKEN_URL = f"{BASE_URL}/oauth/generate_access_token"
 PRICES_URL = f"{BASE_URL}/pfs/fuel-prices"
+STATIONS_URL = f"{BASE_URL}/pfs"
 
 # The live API allows 100 requests a minute and 1 request at a time.
 # We wait 1 second between batches, so we use at most 60 a minute.
@@ -104,12 +105,22 @@ def get_access_token(session: requests.Session, client_id: str, client_secret: s
     return token
 
 
-def fetch_batch(session: requests.Session, token: str, batch_number: int) -> list[dict] | None:
-    """Return one batch of stations, or None when there are no more batches."""
+def fetch_batch(
+    session: requests.Session,
+    token: str,
+    batch_number: int,
+    url: str = PRICES_URL,
+    extra_params: dict | None = None,
+) -> list[dict] | None:
+    """Return one batch of stations, or None when there are no more batches.
+
+    url and extra_params let the Cloud Run job reuse this for the station
+    details endpoint and for change-only price pulls.
+    """
     for attempt in range(1, MAX_RETRIES + 1):
         response = session.get(
-            PRICES_URL,
-            params={"batch-number": batch_number},
+            url,
+            params={"batch-number": batch_number, **(extra_params or {})},
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
             timeout=TIMEOUT_SECONDS,
         )

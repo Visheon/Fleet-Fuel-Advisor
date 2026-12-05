@@ -8,6 +8,7 @@ Update this at the start and end of every step, in the same pull request as the 
 | --- | --- | --- | --- | --- |
 | Dom | Research | `dom/research` | `docs/research/` | In progress |
 | (whoever takes it) | Repo setup + daily Fuel Finder snapshot + @claude workflow | `<name>/fuel-finder-collector` | `.gitignore`, `README.md`, `CLAUDE.md`, `PROGRESS.md`, `collector/`, `tests/`, `.github/workflows/`, `.claude/` | In review |
+| Dom | Fuel Finder collector on Cloud Run + BigQuery (changes every 3h, daily snapshot, weekly stations) | `dom/cloud-run-collector` | `collector/cloud_job.py`, `tests/test_cloud_job.py`, `Dockerfile`, `.dockerignore`, `deploy/`, `requirements.txt`, `collector/requirements.txt` | In review |
 
 ## Done
 

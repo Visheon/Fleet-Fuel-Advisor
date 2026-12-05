@@ -12,10 +12,11 @@ import fuel_finder_snapshot as ff  # noqa: E402
 
 
 class FakeResponse:
-    def __init__(self, status_code, body=None, headers=None):
+    def __init__(self, status_code, body=None, headers=None, text=""):
         self.status_code = status_code
         self._body = body
         self.headers = headers or {}
+        self.text = text
 
     def json(self):
         return self._body
@@ -44,6 +45,7 @@ class FakeSession:
         self.batches = batches
         self.fail_first_with = fail_first_with
         self.get_calls = []
+        self.headers = {}
 
     def post(self, url, json, timeout):
         return FakeResponse(200, {"success": True, "data": {"access_token": "t", "expires_in": 3600}})
@@ -87,6 +89,7 @@ def test_partial_run_pages_and_saves(monkeypatch, tmp_path):
     session = FakeSession(batches)
     monkeypatch.setattr(ff.requests, "Session", lambda: session)
     path = ff.run(tmp_path, max_batches=5)
+    assert session.headers["User-Agent"].startswith("FleetFuelAdvisor/")
     assert session.get_calls == [1, 2, 3]  # stops at the 404 on batch 3
     assert path.name.endswith("-partial.csv.gz")
     assert [r["node_id"] for r in read_rows(path)] == ["a", "b"]
@@ -110,4 +113,12 @@ def test_retries_after_rate_limit(monkeypatch, tmp_path):
 def test_missing_keys_fails_with_clear_message(monkeypatch, tmp_path):
     monkeypatch.delenv("FUEL_FINDER_CLIENT_ID")
     with pytest.raises(ff.CollectorError, match="not set"):
+        ff.run(tmp_path, max_batches=1)
+
+
+def test_token_403_shows_server_message(monkeypatch, tmp_path):
+    session = FakeSession([])
+    session.post = lambda url, json, timeout: FakeResponse(403, text="<html> Request   blocked </html>")
+    monkeypatch.setattr(ff.requests, "Session", lambda: session)
+    with pytest.raises(ff.CollectorError, match="Server said: <html> Request blocked </html>"):
         ff.run(tmp_path, max_batches=1)

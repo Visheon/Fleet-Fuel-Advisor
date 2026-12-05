@@ -43,6 +43,9 @@ TIMEOUT_SECONDS = 60
 HARD_BATCH_LIMIT = 40
 # A full snapshot with fewer rows than this is treated as a failed run.
 MIN_ROWS_FULL_SNAPSHOT = 5_000
+# The Fuel Finder firewall answers 403 to requests without a clear User-Agent,
+# so every request says which app it comes from.
+USER_AGENT = "FleetFuelAdvisor/0.1 (student project; python-requests)"
 
 COLUMNS = [
     "collected_at_utc",
@@ -68,6 +71,18 @@ def load_dotenv_if_present() -> None:
     load_dotenv()
 
 
+def short_body(response: requests.Response) -> str:
+    """First 200 characters of an error reply, on one line. Never holds our keys."""
+    text = getattr(response, "text", "") or ""
+    return " ".join(text.split())[:200] or "(empty body)"
+
+
+def make_session() -> requests.Session:
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
+    return session
+
+
 def get_access_token(session: requests.Session, client_id: str, client_secret: str) -> str:
     response = session.post(
         TOKEN_URL,
@@ -77,7 +92,10 @@ def get_access_token(session: requests.Session, client_id: str, client_secret: s
     if response.status_code == 401:
         raise CollectorError("Fuel Finder said the client ID or secret is wrong (401).")
     if response.status_code != 200:
-        raise CollectorError(f"Token request failed with status {response.status_code}.")
+        raise CollectorError(
+            f"Token request failed with status {response.status_code}. "
+            f"Server said: {short_body(response)}"
+        )
     body = response.json()
     data = body.get("data", body)
     token = data.get("access_token")
@@ -106,7 +124,8 @@ def fetch_batch(session: requests.Session, token: str, batch_number: int) -> lis
         if response.status_code in (401, 403):
             raise CollectorError(
                 f"Batch {batch_number}: access refused ({response.status_code}). "
-                "Check the keys, and that the Fuel Finder account is approved."
+                "Check the keys, and that the Fuel Finder account is approved. "
+                f"Server said: {short_body(response)}"
             )
         if response.status_code == 429 or response.status_code >= 500:
             wait = int(response.headers.get("Retry-After", 0)) or 2**attempt
@@ -174,7 +193,7 @@ def run(out_dir: Path, max_batches: int | None) -> Path:
     collected_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     uk_date = now_utc.astimezone(ZoneInfo("Europe/London")).date()
 
-    session = requests.Session()
+    session = make_session()
     token = get_access_token(session, client_id, client_secret)
 
     rows: list[dict] = []

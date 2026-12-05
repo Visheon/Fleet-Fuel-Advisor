@@ -1,0 +1,50 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+gcp-key*.json
+credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.vercel/
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# Model files (too big for git, live on Kaggle / Hugging Face instead)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+models/
+outputs/
+
+# Local data dumps
+data/raw/
+*.parquet
+
+# Editor and OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Claude Code personal settings
+.claude/settings.local.json

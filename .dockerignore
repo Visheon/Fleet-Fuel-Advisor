@@ -1,0 +1,4 @@
+# Only collector/ goes into the image. Never send keys or local data to Docker.
+*
+!collector/
+collector/__pycache__/

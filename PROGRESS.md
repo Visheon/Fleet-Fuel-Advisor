@@ -13,6 +13,7 @@ Update this at the start and end of every step, in the same pull request as the 
 
 | Date | Who | Step | PR |
 | --- | --- | --- | --- |
+| 5 Dec 2026 | Dom | Fuel Finder firewall test: GitHub Actions blocked (403), London Cloud Run gets through. Collector moves to Cloud Run | this PR |
 | 4 Dec 2026 | Dom | Data sources check | (committed to main) |
 
 ## Stage leads

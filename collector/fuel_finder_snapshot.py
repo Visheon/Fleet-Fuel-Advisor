@@ -63,7 +63,7 @@ class CollectorError(RuntimeError):
 
 
 def load_dotenv_if_present() -> None:
-    """Read .env on a laptop. On GitHub Actions the keys come from secrets."""
+    """Read .env on a laptop. On Cloud Run the keys come from Secret Manager."""
     try:
         from dotenv import load_dotenv
     except ImportError:
@@ -186,7 +186,7 @@ def run(out_dir: Path, max_batches: int | None) -> Path:
     if not client_id or not client_secret:
         raise CollectorError(
             "FUEL_FINDER_CLIENT_ID and FUEL_FINDER_CLIENT_SECRET are not set. "
-            "Put them in .env on your laptop, or in the repository's Actions secrets."
+            "Put them in .env on your laptop, or in Secret Manager for the Cloud Run job."
         )
 
     now_utc = datetime.now(timezone.utc)

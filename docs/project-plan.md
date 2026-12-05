@@ -40,11 +40,11 @@ All five sources were checked on 4 Dec 2026 ([Data sources check](https://claude
 
 Data flows one way, from collection through to the app:
 
-1. **Collect (Python, scheduled by GitHub Actions).** Every 3 hours a script pulls only the Fuel Finder prices that changed since the last run, plus one full snapshot a day as a check. Station details are pulled once a week. Once a day it also pulls the Brent price from the EIA and the exchange rates from the ECB. Everything lands in raw BigQuery tables, unchanged. The script runs on GitHub's servers, not on one of our own computers, so nothing at home has to stay switched on and our PCs stay free for other use. A home PC run as a server would miss runs whenever it was off, and every missed run is a gap we can never fill. Collection fits inside free tiers:
-   - GitHub Actions is free and unlimited on a public repo. A private repo gets about 2,000 free minutes a month, and a 1 to 2 minute run every 3 hours uses about 500.
+1. **Collect (Python, a Cloud Run job in London).** Every 3 hours a script pulls only the Fuel Finder prices that changed since the last run, plus one full snapshot a day as a check. Station details are pulled once a week. Once a day it also pulls the Brent price from the EIA and the exchange rates from the ECB. Everything lands in raw BigQuery tables, unchanged. The script runs as a Google Cloud Run job in London (europe-west2), started by Cloud Scheduler, in the same Google Cloud project as BigQuery. It can't run on GitHub Actions: Fuel Finder's firewall answers GitHub's US servers with an empty 403 on every request, while a London Cloud Run job gets through (both tested 5 Dec 2026). Because it runs in the cloud, nothing at home has to stay switched on and our PCs stay free for other use. A home PC run as a server would miss runs whenever it was off, and every missed run is a gap we can never fill. Collection fits inside free tiers:
+   - Cloud Run jobs are free up to 240,000 vCPU-seconds and 450,000 GiB-seconds a month per billing account. Eight 1 to 2 minute runs a day use about 15,000 to 30,000 vCPU-seconds a month. Cloud Scheduler gives 3 free schedules per billing account, enough for the 3-hourly, daily and weekly pulls (the EIA and ECB pulls ride on the daily one). The Fuel Finder keys live in Secret Manager, never in the job settings.
    - BigQuery is free up to 10 GB of storage and 1 TB of queries a month, Change-only pulls keep all our tables to about 1 to 2 GB a year. Full snapshots every 3 hours would be about 10 GB a year and fill the cap.
    - A billing account with a £1 budget alert stops the no-card sandbox deleting our raw tables after 60 days (see Costs).
-   - GitHub pauses scheduled runs on a public repo after 60 days without commits, so the pipeline health checks must flag a day with no new rows.
+   - Fuel Finder has outages (often a 503 from its login endpoint, at weekends or in the evening), so the pipeline health checks must flag a day with no new rows.
 
    No GPUs are needed here. Kaggle's free GPUs, or our own, only come in at the Model step.
 2. **Clean (dbt in BigQuery).** dbt turns the raw tables into clean ones: prices per station per day, national averages, and a features table for the models. Automatic tests catch missing days, impossible prices (like 5p a litre) and duplicate stations.
@@ -108,7 +108,7 @@ How this lines up with the success criteria:
 The stages run in order, at roughly 5 to 8 hours a week each alongside our course. Who leads each stage is for us to decide together. One simple option is to swap the lead every stage, so we both learn everything, with the other person reviewing every pull request.
 
 1. **Setup (week 1).** Create a shared GitHub repo, a Google Cloud project with BigQuery, and a .env file that git ignores. Register for Fuel Finder access.
-2. **Daily collector (weeks 1 to 2).** A Python script saves Fuel Finder prices to BigQuery, scheduled by GitHub Actions. Starting this early matters most, because history only builds up from the day it starts.
+2. **Daily collector (weeks 1 to 2).** A Python script saves Fuel Finder prices to BigQuery, run as a Cloud Run job in London on Cloud Scheduler. Starting this early matters most, because history only builds up from the day it starts.
 3. **History and clean tables (weeks 2 to 4).** Load the weekly national prices, oil prices and exchange rates. Build the clean dbt tables and data tests.
 4. **National price forecaster (weeks 4 to 6).** Build the baselines, then the model, scored against the success criteria.
 5. **News dataset (weeks 5 to 7).** Pull the weekly headlines from GDELT, label each week with what prices did, and lock away the test weeks.
@@ -128,7 +128,7 @@ We expect to spend about £0 to £5 in total. Nothing gets paid for without both
 | Kaggle GPUs for fine-tuning | £0 | About 30 free GPU hours a week |
 | Running our model (Ollama on our laptops) | £0 |  |
 | Claude Haiku as a comparison | Under £1 used | The API needs a small credit top-up, about £5 |
-| GitHub, GitHub Actions, Vercel, Render | £0 | Free tiers are enough for a student project. Actions is unlimited on a public repo. A private repo gets about 2,000 free minutes a month, and the collector uses about 500 |
+| GitHub, GitHub Actions, Google Cloud Run and Cloud Scheduler (collector), Vercel, Render | £0 | Free tiers are enough for a student project. Actions is unlimited on a public repo. A private repo gets about 2,000 free minutes a month, and the collector uses about 500 |
 
 ## Risks and open questions
 
@@ -151,3 +151,6 @@ We expect to spend about £0 to £5 in total. Nothing gets paid for without both
 - [Data sources check](https://claude.ai/artifact/49QhtyDxHn2oqfe6ndSaQd) (our licence, limits and volume review, 4 Dec 2026)
 - [BigQuery sandbox limits](https://cloud.google.com/bigquery/docs/sandbox) (Google Cloud)
 - [GitHub Actions billing and included usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions) (GitHub Docs)
+- [Cloud Run pricing](https://cloud.google.com/run/pricing) (Google Cloud)
+- [Cloud Scheduler pricing](https://cloud.google.com/scheduler/pricing) (Google Cloud)
+- [Fuel Finder API status](https://stationwatch.co.uk/fuel-finder-api-status/) (StationWatch)

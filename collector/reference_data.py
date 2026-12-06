@@ -93,18 +93,31 @@ def desnz_csv_urls(session) -> list[str]:
     return urls
 
 
+def decode(content: bytes) -> str:
+    """GOV.UK sends these files without saying how the text is encoded, and they
+    start with an invisible byte-order mark. Read the mark instead of guessing."""
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return content.decode("utf-16")
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return content.decode("cp1252")
+
+
 def parse_desnz(text: str) -> list[dict]:
     """Read one DESNZ file. They are labelled CSV but are sometimes tab-separated."""
     text = text.lstrip("﻿")
     first_line = text.splitlines()[0] if text else ""
     delimiter = "\t" if first_line.count("\t") > first_line.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    header = [h.strip() for h in next(reader, [])]
+    header = [h.strip().lstrip("\ufeff").strip('"').strip() for h in next(reader, [])]
     index = {}
     for prefix, name in DESNZ_COLUMNS:
         match = [i for i, h in enumerate(header) if h.startswith(prefix)]
         if not match:
-            raise ff.CollectorError(f"DESNZ file has no column starting {prefix!r}.")
+            raise ff.CollectorError(
+                    f"DESNZ file has no column starting {prefix!r}. First heading was {header[:1]!r}."
+                )
         index[name] = match[0]
     rows = []
     for cells in reader:
@@ -117,7 +130,7 @@ def parse_desnz(text: str) -> list[dict]:
 def fetch_desnz(session) -> list[dict]:
     rows = []
     for url in desnz_csv_urls(session):
-        for row in parse_desnz(get(session, url, what="DESNZ download").text):
+        for row in parse_desnz(decode(get(session, url, what="DESNZ download").content)):
             row["source_url"] = url
             rows.append(row)
     return rows

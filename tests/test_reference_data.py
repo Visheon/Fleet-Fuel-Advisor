@@ -44,10 +44,11 @@ def brent_page(start, n, total):
 
 
 class Resp:
-    def __init__(self, status, body=None, text=""):
+    def __init__(self, status, body=None, text="", encoding="utf-8-sig"):
         self.status_code = status
         self._body = body
-        self.text = text
+        self.content = text.encode(encoding)
+        self.text = self.content.decode("latin-1")  # what requests guesses with no charset
         self.headers = {}
 
     def json(self):
@@ -71,7 +72,7 @@ class FakeSession:
         if url == "https://x/old.csv":
             return Resp(200, text=desnz_file(700, self.desnz_end - timedelta(weeks=470), sep=","))
         if url == "https://x/new.csv":
-            return Resp(200, text=desnz_file(470, self.desnz_end))
+            return Resp(200, text=desnz_file(470, self.desnz_end), encoding="utf-16")
         if url == rd.EIA_BRENT_URL:
             self.eia_calls.append(params)
             offset = params["offset"]
@@ -171,3 +172,9 @@ def test_cloud_job_runs_modes_in_turn_and_fails_if_any_failed(monkeypatch):
     monkeypatch.setattr(cj, "run", fake_run)
     assert cj.main(["snapshot", "reference", "--no-bigquery"]) == 1
     assert ran == ["snapshot", "reference"]  # reference still ran after snapshot failed
+
+
+def test_decode_reads_utf8_and_utf16_with_byte_order_marks():
+    assert rd.decode("Date,ULSP\n".encode("utf-8-sig")).startswith("Date")
+    assert rd.decode("Date\tULSP\n".encode("utf-16")).startswith("Date")
+    assert rd.decode("Date,\xa3\n".encode("cp1252")) == "Date,\xa3\n"

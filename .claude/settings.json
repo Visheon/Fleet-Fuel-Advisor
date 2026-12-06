@@ -3,5 +3,26 @@
     "commit": "",
     "pr": ""
   },
-  "includeCoAuthoredBy": false
+  "includeCoAuthoredBy": false,
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(gcloud iam:*)",
+      "Bash(gcloud projects:*)",
+      "Bash(gcloud secrets:*)",
+      "Bash(gcloud billing:*)",
+      "Bash(gcloud auth:*)",
+      "Bash(gcloud config set:*)",
+      "Bash(bq rm:*)"
+    ],
+    "ask": [
+      "Bash(gcloud run jobs execute:*)",
+      "Bash(gcloud run jobs deploy:*)",
+      "Bash(bq query:*)",
+      "Bash(bq load:*)",
+      "Bash(bq mk:*)",
+      "Bash(git push:*)"
+    ]
+  }
 }

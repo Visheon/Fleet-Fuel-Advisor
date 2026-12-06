@@ -6,6 +6,7 @@ Update this at the start and end of every step, in the same pull request as the 
 
 | Who | Step | Branch | Files / folders they own | Status |
 | --- | --- | --- | --- | --- |
+| Brandon | History loader (DESNZ + EIA Brent) and volatility index | `brandon/history-and-volatility` | `collector/reference_data.py`, `analysis/`, `deploy/README.md` | In progress |
 
 ## Done
 

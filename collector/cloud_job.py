@@ -6,6 +6,8 @@ started by its own Cloud Scheduler schedule:
     changes   every 3 hours  prices that changed since the last good run
     snapshot  once a day     every station's current prices (a full check)
     stations  once a week    station details (address, brand, opening hours)
+    reference once a day     DESNZ weekly UK prices and EIA Brent, full history
+                             (runs in the same job as snapshot: no extra schedule)
 
 Rows land in BigQuery unchanged (values kept as published, as text). Cleaning
 and de-duplicating happens later in dbt. Every run, good or bad, also writes
@@ -16,13 +18,17 @@ Run it on your own computer without touching BigQuery (keys from .env):
 
 Keys come from environment variables, never from code. On Cloud Run they are
 filled in from Secret Manager:
-    FUEL_FINDER_CLIENT_ID, FUEL_FINDER_CLIENT_SECRET
+    FUEL_FINDER_CLIENT_ID, FUEL_FINDER_CLIENT_SECRET, EIA_API_KEY
 
 Optional settings (environment variables):
     BQ_PROJECT   Google Cloud project (or GCP_PROJECT_ID; default: the one
                  Cloud Run runs in)
     BQ_DATASET   default raw_fuel_finder
     BQ_LOCATION  default europe-west2
+    REF_DATASET  default raw_reference (for the reference mode)
+
+Several modes can run one after another in one job, e.g. "snapshot reference".
+Each is logged separately, and the job fails if any of them failed.
 """
 
 from __future__ import annotations
@@ -38,8 +44,9 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 import fuel_finder_snapshot as ff
+import reference_data
 
-MODES = ("changes", "snapshot", "stations")
+MODES = ("changes", "snapshot", "stations", "reference")
 
 # A changes pull asks for everything since the last good run started, minus
 # this overlap, so a price changed during the last run is never missed.
@@ -106,16 +113,33 @@ def utc_text(moment: datetime) -> str:
 class BigQueryStore:
     """Loads rows with free load jobs (never paid streaming inserts)."""
 
-    def __init__(self, project: str | None, dataset: str, location: str):
+    def __init__(self, project: str | None, dataset: str, location: str, ref_dataset: str = "raw_reference"):
         from google.cloud import bigquery
 
         self.bq = bigquery
         self.client = bigquery.Client(project=project, location=location)
         self.dataset = f"{self.client.project}.{dataset}"
+        self.ref_dataset = f"{self.client.project}.{ref_dataset}"
         self.location = location
 
     def table_id(self, table: str) -> str:
         return f"{self.dataset}.{table}"
+
+    def ref_table_id(self, table: str) -> str:
+        return f"{self.ref_dataset}.{table}"
+
+    def replace(self, table: str, schema: list[tuple], rows: list[dict]) -> None:
+        """Swap a reference table for a full fresh copy, in one free load job.
+        If the load fails, BigQuery keeps the old table as it was."""
+        bq = self.bq
+        config = bq.LoadJobConfig(
+            schema=[bq.SchemaField(n, t, mode=m) for n, t, m in schema],
+            source_format=bq.SourceFormat.NEWLINE_DELIMITED_JSON,
+            write_disposition=bq.WriteDisposition.WRITE_TRUNCATE,
+            create_disposition=bq.CreateDisposition.CREATE_IF_NEEDED,
+        )
+        job = self.client.load_table_from_json(rows, self.ref_table_id(table), job_config=config)
+        job.result()
 
     def last_good_start(self) -> datetime | None:
         """When the last good changes or snapshot run started, or None."""
@@ -227,6 +251,11 @@ def run(mode: str, store: BigQueryStore | None, max_batches: int | None, session
         "error": None,
     }
     try:
+        if mode == "reference":
+            counts = reference_data.run_reference(store, session=session)
+            log.update(rows_loaded=counts["rows"] if store else 0, status="ok")
+            return log
+
         client_id = os.environ.get("FUEL_FINDER_CLIENT_ID")
         client_secret = os.environ.get("FUEL_FINDER_CLIENT_SECRET")
         if not client_id or not client_secret:
@@ -286,7 +315,7 @@ def run(mode: str, store: BigQueryStore | None, max_batches: int | None, session
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pull Fuel Finder data into BigQuery.")
-    parser.add_argument("mode", choices=MODES)
+    parser.add_argument("modes", nargs="+", choices=MODES, metavar="mode", help=", ".join(MODES))
     parser.add_argument("--max-batches", type=int, default=None, help="For a quick test.")
     parser.add_argument(
         "--no-bigquery", action="store_true", help="Fetch and print a summary only."
@@ -298,13 +327,16 @@ def main(argv: list[str] | None = None) -> int:
             project=os.environ.get("BQ_PROJECT") or os.environ.get("GCP_PROJECT_ID") or None,
             dataset=os.environ.get("BQ_DATASET", "raw_fuel_finder"),
             location=os.environ.get("BQ_LOCATION", "europe-west2"),
+            ref_dataset=os.environ.get("REF_DATASET", "raw_reference"),
         )
-    try:
-        run(args.mode, store, args.max_batches)
-    except ff.CollectorError as error:
-        print(f"FAILED: {error}", file=sys.stderr)
-        return 1
-    return 0
+    failed = []
+    for mode in args.modes:
+        try:
+            run(mode, store, args.max_batches)
+        except Exception as error:  # noqa: BLE001  keep going: the next mode is independent
+            print(f"FAILED ({mode}): {error}", file=sys.stderr)
+            failed.append(mode)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

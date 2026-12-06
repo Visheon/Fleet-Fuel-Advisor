@@ -6,6 +6,7 @@ Update this at the start and end of every step, in the same pull request as the 
 
 | Who | Step | Branch | Files / folders they own | Status |
 | --- | --- | --- | --- | --- |
+| Brandon | Limited Google Cloud access for Claude Code + volatility index proposal | `brandon/claude-code-gcp-access` | `.claude/settings.json`, `deploy/claude-code-access.md`, `docs/research/2026-12-06-volatility-index.md` | In review |
 
 ## Done
 

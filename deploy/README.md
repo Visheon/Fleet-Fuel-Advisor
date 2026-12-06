@@ -174,6 +174,37 @@ gcloud scheduler jobs list --location europe-west2
 
 Send back: the output of the last command.
 
+## Add the history loader (DESNZ weekly prices + EIA Brent)
+
+The daily `fuel-snapshot` job also runs `reference` mode straight after the snapshot. It replaces `raw_reference.desnz_weekly_prices` and `raw_reference.eia_brent_daily` with a fresh full copy. No new schedule is needed, so we stay on 3. Each mode is logged separately in `collector_runs`, and if one fails the other still runs. Cost: £0. It's about 4 extra seconds a day and one more secret version (3 of the 6 free).
+
+Run once in Cloud Shell, as the project owner, after the code is on `main`:
+
+```bash
+gcloud config set project fleet-fuel-advisor
+SA=fuel-collector@fleet-fuel-advisor.iam.gserviceaccount.com
+DEV=claude-code-dev@fleet-fuel-advisor.iam.gserviceaccount.com
+bq --location=europe-west2 mk --dataset --description "Raw reference data, loaded unchanged" fleet-fuel-advisor:raw_reference
+bq query --use_legacy_sql=false --location=europe-west2 "GRANT \`roles/bigquery.dataViewer\` ON SCHEMA \`fleet-fuel-advisor.raw_reference\` TO 'serviceAccount:$DEV'"
+gcloud secrets create eia-api-key --replication-policy=user-managed --locations=europe-west2
+read -s -p "Paste the EIA API key, then press Enter: " V; echo; printf '%s' "$V" | gcloud secrets versions add eia-api-key --data-file=-; unset V
+gcloud secrets add-iam-policy-binding eia-api-key --member "serviceAccount:$SA" --role roles/secretmanager.secretAccessor > /dev/null
+```
+
+Then rebuild the image (step 7) and update the snapshot job:
+
+```bash
+IMAGE=europe-west2-docker.pkg.dev/fleet-fuel-advisor/collector/fuel-collector:latest
+gcloud run jobs update fuel-snapshot --region europe-west2 --image $IMAGE \
+  --args snapshot,reference \
+  --update-secrets EIA_API_KEY=eia-api-key:latest \
+  --update-env-vars REF_DATASET=raw_reference
+gcloud run jobs execute fuel-snapshot --region europe-west2 --wait
+gcloud logging read 'resource.type="cloud_run_job" AND textPayload:("DESNZ" OR "EIA" OR "FAILED")' --limit 10 --freshness 30m --format 'value(textPayload)'
+```
+
+Expected: `DESNZ: about 1,170 weeks` and `EIA Brent: about 10,000 days`, with no `FAILED` line.
+
 ## How changes-only pulls work
 
 `fuel-changes` asks Fuel Finder for prices with `effective-start-timestamp` set to 15 minutes before the last good `changes` or `snapshot` run started (read from `collector_runs`). If there's no good run in the last 3 days, it looks back 1 day, and the daily snapshot covers the rest. The 15-minute overlap means a few rows arrive twice; dbt removes duplicates later. Values are stored as text exactly as published, so nothing is changed on the way in.
